@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import IOCInvestigation from './components/IOCInvestigation'
 
@@ -24,6 +25,69 @@ function App() {
   })
 
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const userCardRef = useRef(null)
+  const userMenuRef = useRef(null)
+  const [userMenuPosition, setUserMenuPosition] = useState({ top: 12, left: 12 })
+
+  useEffect(() => {
+    if (!userMenuOpen) return undefined
+
+    const updateMenuPosition = () => {
+      const anchor = userCardRef.current?.getBoundingClientRect()
+      const menu = userMenuRef.current
+      if (!anchor || !menu) return
+
+      const { width, height } = menu.getBoundingClientRect()
+      const margin = 12
+      const gap = 10
+      const left = Math.max(
+        margin,
+        Math.min(anchor.right - width, window.innerWidth - width - margin),
+      )
+      const spaceAbove = anchor.top - gap - margin
+      const spaceBelow = window.innerHeight - anchor.bottom - gap - margin
+
+      let top
+      if (spaceAbove >= height) {
+        top = anchor.top - height - gap
+      } else if (spaceBelow >= height) {
+        top = anchor.bottom + gap
+      } else {
+        top = Math.max(margin, Math.min(anchor.top - height - gap, window.innerHeight - height - margin))
+      }
+
+      setUserMenuPosition((current) =>
+        current.top === top && current.left === left ? current : { top, left },
+      )
+    }
+
+    const frame = window.requestAnimationFrame(updateMenuPosition)
+    window.addEventListener('resize', updateMenuPosition)
+    window.addEventListener('scroll', updateMenuPosition, true)
+
+    const handleOutsidePointer = (event) => {
+      if (
+        !userMenuRef.current?.contains(event.target) &&
+        !userCardRef.current?.contains(event.target)
+      ) {
+        setUserMenuOpen(false)
+      }
+    }
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setUserMenuOpen(false)
+    }
+
+    document.addEventListener('pointerdown', handleOutsidePointer)
+    document.addEventListener('keydown', handleEscape)
+
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.removeEventListener('resize', updateMenuPosition)
+      window.removeEventListener('scroll', updateMenuPosition, true)
+      document.removeEventListener('pointerdown', handleOutsidePointer)
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [userMenuOpen])
 
   const [userName, setUserName] = useState(() => {
     try {
@@ -397,15 +461,12 @@ function App() {
         boxSizing: 'border-box',
       }}
     >
-      {userMenuOpen && (
+      {userMenuOpen && createPortal(
         <div
+          ref={userMenuRef}
           className="user-menu"
-          style={{
-            position: 'absolute',
-            right: 0,
-            bottom: 'calc(100% + 10px)',
-            zIndex: 9999,
-          }}
+          role="menu"
+          style={{ top: userMenuPosition.top, left: userMenuPosition.left }}
         >
           <div className="user-menu-header">
             <div className="user-avatar">
@@ -449,10 +510,12 @@ function App() {
             <span>↪</span>
             Sign out
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <button
+        ref={userCardRef}
         type="button"
         className={`user-card ${userMenuOpen ? 'open' : ''}`}
         onClick={() => setUserMenuOpen((open) => !open)}
@@ -483,6 +546,23 @@ function App() {
       </aside>
 
       <main className="main-content">
+        <div className="global-commandbar">
+          <div className="command-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              aria-label="Search CTIP"
+              placeholder="Search indicators, domains, hashes..."
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') setView('search')
+              }}
+            />
+            <span className="command-hint">ENTER ↵</span>
+          </div>
+          <div className="command-meta">
+            <span className={`command-api ${apiStatus}`}><i />{apiStatus === 'connected' ? 'API CONNECTED' : apiStatus === 'unavailable' ? 'API OFFLINE' : 'CONNECTING'}</span>
+            <span className="command-clock">CTIP / ANALYST CONSOLE</span>
+          </div>
+        </div>
 
         {view === 'dashboard' ? (
 
